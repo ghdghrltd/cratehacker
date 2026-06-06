@@ -1,0 +1,319 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tracks        Track[]
+  crates        Crate[]
+  events        Event[]
+  feedbackLogs  FeedbackLog[]
+  searchHistory SearchHistory[]
+  settings      UserSettings?
+}
+
+model UserSettings {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  defaultUserId String?
+  preferences   Json     @default("{}")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Track {
+  id          String  @id @default(cuid())
+  userId      String
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Core fields
+  artist      String
+  title       String
+  genre       String?
+  bpm         Float?
+  musicalKey  String?
+  year        Int?
+  comments    String?
+  rating      Int?
+  filePath    String?
+  duration    Int?    // seconds
+
+  // Import metadata
+  importSource String? // serato, rekordbox, csv, excel, manual
+  externalId   String? // original ID from import source
+
+  // Enrichment status
+  enriched     Boolean  @default(false)
+  enrichedAt   DateTime?
+  enrichmentData Json?
+
+  // Timestamps
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  lastPlayedAt DateTime?
+  playCount    Int      @default(0)
+
+  profile     TrackProfile?
+  tags        TrackTag[]
+  crateTracks CrateTrack[]
+  feedbackLogs FeedbackLog[]
+  recommendations Recommendation[] @relation("SourceTrack")
+  recommendedIn   Recommendation[] @relation("RecommendedTrack")
+
+  @@index([userId])
+  @@index([userId, genre])
+  @@index([userId, bpm])
+  @@index([artist, title])
+}
+
+model TrackProfile {
+  id      String @id @default(cuid())
+  trackId String @unique
+  track   Track  @relation(fields: [trackId], references: [id], onDelete: Cascade)
+
+  // Core DJ scores (1-10)
+  energyScore       Float @default(5)
+  familiarityScore  Float @default(5)
+  commercialityScore Float @default(5)
+  dancefloorScore   Float @default(5)
+  singalongScore    Float @default(5)
+  femaleAppealScore Float @default(5)
+  maleAppealScore   Float @default(5)
+
+  // Event suitability scores (1-10)
+  weddingScore      Float @default(5)
+  clubScore         Float @default(5)
+  loungeScore       Float @default(5)
+  festivalScore     Float @default(5)
+
+  // Set position scores (1-10)
+  peakTimeScore     Float @default(5)
+  warmupScore       Float @default(5)
+  builderScore      Float @default(5)
+  closerScore       Float @default(5)
+  resetScore        Float @default(5)
+
+  // Style scores (1-10)
+  undergroundScore  Float @default(5)
+  crossGenreScore   Float @default(5)
+
+  // Event type affinity scores
+  afrobeatsScore    Float @default(0)
+  amapianScore      Float @default(0)
+  dancehallScore    Float @default(0)
+  hipHopScore       Float @default(0)
+  rnbScore          Float @default(0)
+  houseScore        Float @default(0)
+  openFormatScore   Float @default(0)
+
+  // AI-generated metadata
+  vibe              String?  // short vibe descriptor
+  moods             String[] @default([])
+  djTags            String[] @default([])
+  crowdReaction     String?  // predicted crowd reaction descriptor
+  transitionNotes   String?  // how to mix in/out
+  aiSummary         String?  // full AI analysis
+
+  // Confidence
+  profileConfidence Float @default(0) // 0-1, how confident we are in scores
+  lastAnalyzedAt    DateTime?
+
+  // User adjustments (overrides AI)
+  userAdjusted      Boolean @default(false)
+  userAdjustments   Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Tag {
+  id    String @id @default(cuid())
+  name  String @unique
+  color String?
+
+  trackTags TrackTag[]
+}
+
+model TrackTag {
+  id      String @id @default(cuid())
+  trackId String
+  tagId   String
+  track   Track  @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  tag     Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  source  String @default("ai") // ai, user
+
+  @@unique([trackId, tagId])
+}
+
+model Crate {
+  id          String  @id @default(cuid())
+  userId      String
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name        String
+  description String?
+  eventType   String?  // afrobeats, wedding, hiphop, etc.
+  crateType   String?  // warmup, peak, closer, etc.
+  color       String?
+  icon        String?
+  isSmartCrate Boolean @default(true)
+  filterRules Json?    // rules for auto-populating smart crates
+  isSystem    Boolean  @default(false) // AI-generated vs user-created
+
+  crateTracks CrateTrack[]
+  events      EventCrate[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([userId, eventType])
+}
+
+model CrateTrack {
+  id        String   @id @default(cuid())
+  crateId   String
+  trackId   String
+  crate     Crate    @relation(fields: [crateId], references: [id], onDelete: Cascade)
+  track     Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  position  Int?
+  addedAt   DateTime @default(now())
+  addedBy   String   @default("ai") // ai, user
+
+  @@unique([crateId, trackId])
+  @@index([crateId])
+  @@index([trackId])
+}
+
+model Event {
+  id          String  @id @default(cuid())
+  userId      String
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name        String
+  eventType   String
+  venue       String?
+  location    String?
+  date        DateTime?
+  setLength   Int?     // minutes
+  audienceAge String?  // e.g. "25-35"
+  crowdProfile String?
+  desiredVibe String?
+  notes       String?
+  status      String   @default("preparing") // preparing, ready, completed
+
+  crates      EventCrate[]
+  recommendations Recommendation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model EventCrate {
+  id      String @id @default(cuid())
+  eventId String
+  crateId String
+  event   Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  crate   Crate  @relation(fields: [crateId], references: [id], onDelete: Cascade)
+  order   Int?
+
+  @@unique([eventId, crateId])
+}
+
+model Recommendation {
+  id              String  @id @default(cuid())
+  userId          String
+  sourceTrackId   String?
+  sourceTrack     Track?  @relation("SourceTrack", fields: [sourceTrackId], references: [id], onDelete: SetNull)
+  recommendedTrackId String
+  recommendedTrack   Track  @relation("RecommendedTrack", fields: [recommendedTrackId], references: [id], onDelete: Cascade)
+  eventId         String?
+  event           Event?  @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  score           Float
+  reasoning       String
+  direction       String?  // increase_energy, maintain, more_commercial, etc.
+  context         Json?
+
+  accepted        Boolean?
+  feedback        String?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([sourceTrackId])
+}
+
+model FeedbackLog {
+  id      String @id @default(cuid())
+  userId  String
+  trackId String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  track   Track  @relation(fields: [trackId], references: [id], onDelete: Cascade)
+
+  action      String  // played_at_peak, played_at_wedding, moved_to_crate, rejected, etc.
+  context     Json?
+  eventType   String?
+  crateType   String?
+  weight      Float   @default(1.0)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, trackId])
+  @@index([userId, eventType])
+}
+
+model SearchHistory {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  query       String
+  resultCount Int
+  selectedTrackId String?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model ImportJob {
+  id        String   @id @default(cuid())
+  userId    String
+  status    String   @default("pending") // pending, processing, completed, failed
+  source    String   // csv, excel, serato, rekordbox
+  fileName  String?
+  totalTracks Int    @default(0)
+  processedTracks Int @default(0)
+  failedTracks Int   @default(0)
+  errors    Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model AnalysisJob {
+  id        String   @id @default(cuid())
+  userId    String
+  status    String   @default("pending")
+  totalTracks Int    @default(0)
+  processedTracks Int @default(0)
+  errors    Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
